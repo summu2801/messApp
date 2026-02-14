@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cap:add": "cap add",
+    "cap:sync": "cap sync",
+    "cap:open": "cap open",
+    "cap:run": "cap run"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",
@@ -20,7 +24,11 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-router-dom": "^7.9.4",
-    "tailwindcss": "^4.1.14"
+    "tailwindcss": "^4.1.14",
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",

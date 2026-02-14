@@ -93,6 +93,17 @@ exports.registerStudent = async (req, res) => {
 
     console.log("Registration attempt for:", email);
 
+    // Check MongoDB connection
+    const mongoose = require('mongoose');
+    if (mongoose.connection.readyState !== 1) {
+      console.error("MongoDB connection not ready. State:", mongoose.connection.readyState);
+      return res.status(503).json({
+        success: false,
+        message: "Database connection error. Please try again later.",
+        error: "MongoDB not connected"
+      });
+    }
+
     // Validation
     if (!name || !email || !password || !rollNo || !phoneNo) {
       return res.status(400).json({
@@ -105,9 +116,19 @@ exports.registerStudent = async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
 
     // Check if student already exists
-    const existingStudent = await Student.findOne({
-      $or: [{ email: normalizedEmail }, { rollNo: rollNo }],
-    });
+    let existingStudent;
+    try {
+      existingStudent = await Student.findOne({
+        $or: [{ email: normalizedEmail }, { rollNo: rollNo }],
+      });
+    } catch (dbError) {
+      console.error("Database query error:", dbError);
+      return res.status(503).json({
+        success: false,
+        message: "Database connection error. Please try again later.",
+        error: dbError.message,
+      });
+    }
 
     if (existingStudent) {
       return res.status(400).json({
@@ -122,42 +143,82 @@ exports.registerStudent = async (req, res) => {
 
     // Create or update temporary registration
     // We use findOneAndUpdate with upsert to handle existing pending registrations
-    await TempRegistration.findOneAndUpdate(
-      { email: normalizedEmail },
-      {
-        name,
-        email: normalizedEmail,
-        password, // Note: storing plaintext password temporarily, should ideally hash or encrypt
-        rollNo,
-        hostelNo: hostelNo || "Not Assigned",
-        roomNo: roomNo || "000",
-        phoneNo,
-        otp,
-        otpExpires
-      },
-      { upsert: true, new: true }
-    );
-
-    console.log(`OTP generated for ${normalizedEmail}: ${otp}`);
-
-    // Send OTP via email
     try {
-      await sendRegistrationOTP(normalizedEmail, otp, name);
-    } catch (emailError) {
-      console.error("Error sending OTP email:", emailError);
-      return res.status(500).json({
+      await TempRegistration.findOneAndUpdate(
+        { email: normalizedEmail },
+        {
+          name,
+          email: normalizedEmail,
+          password, // Note: storing plaintext password temporarily, should ideally hash or encrypt
+          rollNo,
+          hostelNo: hostelNo || "Not Assigned",
+          roomNo: roomNo || "000",
+          phoneNo,
+          otp,
+          otpExpires
+        },
+        { upsert: true, new: true }
+      );
+    } catch (dbError) {
+      console.error("Error saving temporary registration:", dbError);
+      return res.status(503).json({
         success: false,
-        message: "Failed to send verification email. Please try again.",
+        message: "Database error. Please try again later.",
+        error: dbError.message,
       });
     }
 
-    return res.status(200).json({
-      success: true,
-      message: "Verification code sent to your email",
-      email: normalizedEmail
-    });
+    console.log(`OTP generated for ${normalizedEmail}: ${otp}`);
+    console.log(`\n🔐 OTP for ${normalizedEmail}: ${otp} (Valid for 10 minutes)\n`);
+
+    // Send OTP via email
+    let emailSent = false;
+    try {
+      await sendRegistrationOTP(normalizedEmail, otp, name);
+      emailSent = true;
+      console.log(`✅ OTP email sent successfully to ${normalizedEmail}`);
+    } catch (emailError) {
+      console.error("❌ Error sending OTP email:", emailError.message);
+      console.error("Email error code:", emailError.code);
+      
+      // In development, allow registration to continue even if email fails
+      // The OTP is logged above and saved in database
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(500).json({
+          success: false,
+          message: "Failed to send verification email. Please check your email configuration or try again.",
+          error: emailError.message,
+          hint: emailError.code === 'EAUTH' 
+            ? "Gmail authentication failed. Please verify your app password in .env file."
+            : "Check your email configuration in .env file"
+        });
+      } else {
+        // Development mode: Continue but warn user
+        console.warn("⚠️  Email sending failed, but registration can continue.");
+        console.warn("⚠️  OTP is logged above - use it to verify registration.");
+        emailSent = false;
+      }
+    }
+
+    if (emailSent) {
+      return res.status(200).json({
+        success: true,
+        message: "Verification code sent to your email",
+        email: normalizedEmail
+      });
+    } else {
+      // Development mode: Email failed but OTP is available
+      return res.status(200).json({
+        success: true,
+        message: "Registration initiated. Check server console for OTP (development mode)",
+        email: normalizedEmail,
+        warning: "Email sending failed. OTP is logged in server console.",
+        developmentMode: true
+      });
+    }
   } catch (error) {
     console.error("Registration error:", error);
+    console.error("Error stack:", error.stack);
     return res.status(500).json({
       success: false,
       message: "Server error during registration",
@@ -259,6 +320,10 @@ exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
+    console.log("Login attempt received");
+    console.log("Email provided:", email ? email.substring(0, 20) + "..." : "MISSING");
+    console.log("Password provided:", password ? "***" : "MISSING");
+
     if (!email || !password) {
       return res.status(400).json({
         success: false,
@@ -266,22 +331,45 @@ exports.login = async (req, res) => {
       });
     }
 
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      console.log("Invalid email format:", email);
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid email address",
+      });
+    }
+
     const normalizedEmail = email.toLowerCase().trim();
+    console.log("Normalized email:", normalizedEmail);
 
     // 1. Try student first
     const student = await Student.findOne({ email: normalizedEmail });
+    console.log("Student found:", student ? "YES" : "NO");
+    
     if (student) {
+      console.log("Student ID:", student._id);
+      console.log("Student email:", student.email);
+      console.log("Student isActive:", student.isActive);
+      
       const valid = await student.comparePassword(password);
+      console.log("Password valid:", valid);
+      
       if (!valid) {
+        console.log("❌ Password mismatch for student:", normalizedEmail);
         return res
           .status(401)
           .json({ success: false, message: "Invalid email or password" });
       }
       if (!student.isActive) {
+        console.log("❌ Account inactive for student:", normalizedEmail);
         return res
           .status(401)
           .json({ success: false, message: "Account is inactive" });
       }
+      
+      console.log("✅ Login successful for student:", normalizedEmail);
       const token = createToken(student);
       const studentPayload = await buildStudentResponse(student);
       return res.json({

@@ -2,14 +2,28 @@ const nodemailer = require('nodemailer');
 
 // Create transporter with Gmail
 const createTransporter = () => {
-  console.log(`Setting up email transporter for: ${process.env.EMAIL_USER}`);
+  const emailUser = process.env.EMAIL_USER;
+  const emailPassword = process.env.EMAIL_PASSWORD;
+  
+  // Validate email configuration
+  if (!emailUser || !emailPassword) {
+    throw new Error('EMAIL_USER and EMAIL_PASSWORD must be set in .env file');
+  }
+  
+  // Validate email format
+  if (!emailUser.includes('@') || !emailUser.includes('.')) {
+    throw new Error(`Invalid EMAIL_USER format: "${emailUser}". Must be a valid email address (e.g., yourname@gmail.com)`);
+  }
+  
+  console.log(`Setting up email transporter for: ${emailUser}`);
+  
   return nodemailer.createTransport({
     host: 'smtp.gmail.com',
     port: 465,
     secure: true, // Use SSL/TLS
     auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASSWORD, // Gmail app password
+      user: emailUser,
+      pass: emailPassword, // Gmail app password
     },
     // Add timeout to prevent hanging
     connectionTimeout: 10000, 
@@ -272,7 +286,36 @@ const sendWelcomeEmail = async (email, studentName, rollNo) => {
 // Send registration OTP email
 const sendRegistrationOTP = async (email, otp, name) => {
   try {
+    // Verify email configuration
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) {
+      const error = new Error('Email configuration missing. Please check EMAIL_USER and EMAIL_PASSWORD in .env file');
+      console.error('Email configuration error:', error.message);
+      throw error;
+    }
+
+    console.log(`Attempting to send OTP email to: ${email}`);
+    console.log(`Using email account: ${process.env.EMAIL_USER}`);
+
     const transporter = createTransporter();
+
+    // Verify transporter connection
+    try {
+      await transporter.verify();
+      console.log('✅ Email transporter verified successfully');
+    } catch (verifyError) {
+      console.error('❌ Email transporter verification failed:', verifyError.message);
+      console.error('Error code:', verifyError.code);
+      console.error('Error response:', verifyError.response);
+      
+      // Provide helpful error messages
+      if (verifyError.code === 'EAUTH') {
+        throw new Error('Gmail authentication failed. Please check your app password. Make sure you are using an App Password, not your regular Gmail password.');
+      } else if (verifyError.code === 'ECONNECTION') {
+        throw new Error('Cannot connect to Gmail SMTP server. Check your internet connection.');
+      } else {
+        throw new Error(`Email verification failed: ${verifyError.message}`);
+      }
+    }
 
     const mailOptions = {
       from: `"NITJ Mess Portal" <${process.env.EMAIL_USER}>`,
@@ -323,10 +366,14 @@ const sendRegistrationOTP = async (email, otp, name) => {
     };
 
     const info = await transporter.sendMail(mailOptions);
-    console.log('OTP email sent:', info.messageId);
+    console.log('✅ OTP email sent successfully:', info.messageId);
+    console.log('Email response:', info.response);
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    console.error('Error sending OTP email:', error);
+    console.error('❌ Error sending OTP email:', error.message);
+    console.error('Error code:', error.code);
+    console.error('Error response:', error.response);
+    console.error('Full error:', error);
     throw error;
   }
 };

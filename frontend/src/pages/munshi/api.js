@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { getApiBase } from '../../apiConfig';
 
 function getAuthHeaders() {
   const token = localStorage.getItem('authToken');
@@ -9,7 +9,7 @@ function getAuthHeaders() {
 
 export const munshiApi = {
   async lookupStudent(query) {
-    const res = await fetch(`${API_BASE}/munshi/student/lookup?q=${encodeURIComponent(query)}`, {
+    const res = await fetch(`${getApiBase()}/munshi/student/lookup?q=${encodeURIComponent(query)}`, {
       headers: getAuthHeaders(),
     });
     const data = await res.json();
@@ -18,14 +18,14 @@ export const munshiApi = {
   },
 
   async getMenu() {
-    const res = await fetch(`${API_BASE}/munshi/menu/current`, { headers: getAuthHeaders() });
+    const res = await fetch(`${getApiBase()}/munshi/menu/current`, { headers: getAuthHeaders() });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to fetch menu');
     return data.data;
   },
 
   async addMealItem(payload) {
-    const res = await fetch(`${API_BASE}/munshi/menu/item`, {
+    const res = await fetch(`${getApiBase()}/munshi/menu/item`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
@@ -38,7 +38,7 @@ export const munshiApi = {
 
   async deleteMealItem(mealType, itemId) {
     // Using POST instead of DELETE to avoid potential method blocking/handling issues
-    const res = await fetch(`${API_BASE}/munshi/menu/delete-item/${mealType}/${itemId}`, {
+    const res = await fetch(`${getApiBase()}/munshi/menu/delete-item/${mealType}/${itemId}`, {
       method: "POST",
       headers: getAuthHeaders(),
     });
@@ -54,7 +54,7 @@ export const munshiApi = {
   },
 
   async updateMealItem(mealType, itemId, updates) {
-    const res = await fetch(`${API_BASE}/munshi/menu/item/${mealType}/${itemId}`, {
+    const res = await fetch(`${getApiBase()}/munshi/menu/item/${mealType}/${itemId}`, {
       method: "PUT",
       headers: {
         ...getAuthHeaders(),
@@ -74,7 +74,7 @@ export const munshiApi = {
   },
 
   async createOrder(studentId, items, mealType) {
-    const res = await fetch(`${API_BASE}/munshi/order`, {
+    const res = await fetch(`${getApiBase()}/munshi/order`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({
@@ -90,7 +90,7 @@ export const munshiApi = {
 
   async getOrders(params = {}) {
     const sp = new URLSearchParams(params).toString();
-    const url = sp ? `${API_BASE}/munshi/orders?${sp}` : `${API_BASE}/munshi/orders`;
+    const url = sp ? `${getApiBase()}/munshi/orders?${sp}` : `${getApiBase()}/munshi/orders`;
     const res = await fetch(url, { headers: getAuthHeaders() });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to fetch orders');
@@ -98,14 +98,14 @@ export const munshiApi = {
   },
 
   async getMessOffRequests() {
-    const res = await fetch(`${API_BASE}/munshi/mess-off-requests`, { headers: getAuthHeaders() });
+    const res = await fetch(`${getApiBase()}/munshi/mess-off-requests`, { headers: getAuthHeaders() });
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Failed to fetch mess-off requests');
     return data.data;
   },
 
   async updateMessOffStatus(requestId, status) {
-    const res = await fetch(`${API_BASE}/munshi/mess-off/${requestId}/status`, {
+    const res = await fetch(`${getApiBase()}/munshi/mess-off/${requestId}/status`, {
       method: 'PATCH',
       headers: getAuthHeaders(),
       body: JSON.stringify({ status }),

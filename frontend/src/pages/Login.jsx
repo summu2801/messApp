@@ -16,6 +16,7 @@ import {
   CheckCircle,
   KeyRound,
 } from "lucide-react";
+import { getApiBase, setApiBase, API_BASES } from "../apiConfig";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -60,7 +61,7 @@ export default function Login() {
     phoneNo: "",
   });
 
-  const API_URL = "http://localhost:5000/api";
+  const API_URL = getApiBase(); // used by register, forgot-password, etc.
 
   // Hostel options
   const hostelOptions = [
@@ -112,54 +113,72 @@ export default function Login() {
     setSuccessMessage("");
     setLoading(true);
 
-    try {
-      const response = await fetch(`${API_URL}/auth/login`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, password }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        setError(data.message || "Invalid email or password");
-        setLoading(false);
-        return;
-      }
-
-      // Store authentication data (role: student | munshi)
-      const role = data.role || "student";
-      const user = data.student || data.munshi;
-      const authData = {
-        isAuthenticated: true,
-        token: data.token,
-        role,
-        student: data.student || null,
-        munshi: data.munshi || null,
-        user,
-        loginTime: new Date().toISOString(),
-      };
-
-      localStorage.setItem("authToken", data.token);
-      localStorage.setItem("authRole", role);
-      localStorage.setItem("authUser", JSON.stringify(authData));
-      sessionStorage.setItem("authUser", JSON.stringify(authData));
-      window.currentUser = authData;
-
+    // Validate email format before sending
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setError("Please enter a valid email address");
       setLoading(false);
-
-      if (role === "munshi") {
-        window.location.href = "/munshi/dashboard";
-      } else {
-        window.location.href = "/student/dashboard";
-      }
-    } catch (error) {
-      console.error("Login error:", error);
-      setError("Server error. Please try again later.");
-      setLoading(false);
+      return;
     }
+
+    // Check if email looks like a file path (common mistake)
+    if (email.includes("\\") || email.includes("/") || email.includes("Desktop") || email.includes("Documents")) {
+      setError("Please enter your email address, not a file path. Example: yourname@nitj.ac.in");
+      setLoading(false);
+      return;
+    }
+
+    let lastError = "";
+    for (const baseUrl of API_BASES) {
+      try {
+        const response = await fetch(`${baseUrl}/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        let data = {};
+        try {
+          const text = await response.text();
+          data = text ? JSON.parse(text) : {};
+        } catch (_) {}
+
+        if (!response.ok || !data.success) {
+          lastError = data.message || "Invalid email or password";
+          continue;
+        }
+        if (!data.token) {
+          lastError = "Server did not return a token.";
+          continue;
+        }
+
+        setApiBase(baseUrl);
+        const role = data.role || "student";
+        const user = data.student || data.munshi;
+        const authData = {
+          isAuthenticated: true,
+          token: data.token,
+          role,
+          student: data.student || null,
+          munshi: data.munshi || null,
+          user,
+          loginTime: new Date().toISOString(),
+        };
+        localStorage.setItem("authToken", data.token);
+        localStorage.setItem("authRole", role);
+        localStorage.setItem("authUser", JSON.stringify(authData));
+        sessionStorage.setItem("authUser", JSON.stringify(authData));
+        window.currentUser = authData;
+        setLoading(false);
+        if (role === "munshi") window.location.href = "/munshi/dashboard";
+        else window.location.href = "/student/dashboard";
+        return;
+      } catch (err) {
+        lastError = "Network error. Check connection and server.";
+        continue;
+      }
+    }
+    setError(lastError || "Cannot reach server. Start backend (npm start in backend folder) and use same WiFi.");
+    setLoading(false);
   };
 
   const handleRegister = async (e) => {
@@ -242,30 +261,31 @@ export default function Login() {
       console.log("Message:", data.message);
       console.log("Success:", data.success);
       
-      // Check if OTP was sent
-      if (data.message && data.message.includes("Verification code sent")) {
-        console.log("OTP flow detected - showing OTP form");
+      // ALWAYS show OTP form after registration (OTP is always required)
+      // Check if OTP was sent (either via email or dev mode)
+      if (data.success && data.email) {
+        console.log("✅ Registration Step 1 complete - showing OTP form");
         setShowOTP(true);
         setShowRegister(true); // Keep registration view open to show OTP form
-        setSuccessMessage(`Verification code sent to ${data.email}`);
+        
+        // Show appropriate message based on response
+        if (data.message && data.message.includes("Verification code sent")) {
+          setSuccessMessage(`✅ Verification code sent to ${data.email}. Please check your email and enter the code below.`);
+        } else if (data.developmentMode || data.warning) {
+          setSuccessMessage(`⚠️ Email sending failed. Check your server console for the OTP code. Enter it below to complete registration.`);
+        } else {
+          setSuccessMessage(`✅ Registration initiated. Please enter the verification code sent to ${data.email}.`);
+        }
+        
+        // Clear any previous errors
+        setError("");
         return;
       }
       
-      // Fallback for immediate registration (if OTP disabled)
-      setShowRegister(false);
-      setEmail(registerData.email);
-      setSuccessMessage("Registration successful! Please login with your credentials.");
-      
-      setRegisterData({
-        name: "",
-        email: "",
-        password: "",
-        confirmPassword: "",
-        rollNo: "",
-        hostelNo: "",
-        roomNo: "",
-        phoneNo: "",
-      });
+      // This should never happen if backend is working correctly
+      // But handle it just in case
+      setError("Registration response unclear. Please check server logs.");
+      setLoading(false);
     } catch (error) {
       console.error("Registration error:", error);
       setError("Server error. Please try again later.");
@@ -666,20 +686,47 @@ export default function Login() {
         <div className="bg-slate-900/50 backdrop-blur-2xl rounded-3xl w-full max-w-2xl p-10 relative z-10 border border-white/10 shadow-2xl">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-cyan-500 via-blue-500 to-purple-600 rounded-3xl mb-6 shadow-2xl shadow-blue-500/30">
-              <UserPlus className="w-10 h-10 text-white" />
+              {showOTP ? <KeyRound className="w-10 h-10 text-white" /> : <UserPlus className="w-10 h-10 text-white" />}
             </div>
             <h2 className="text-4xl font-bold text-white mb-3 tracking-tight">
-              {showOTP ? "Verify Email" : "Create Account"}
+              {showOTP ? "🔐 Verify Email - Required!" : "Create Account"}
             </h2>
             <p className="text-slate-300 text-base">
               {showOTP 
-                ? "Enter the 6-digit code sent to your email" 
+                ? "⚠️ Your account is NOT created yet. Enter the OTP code to complete registration." 
                 : "Register as a new student at NITJ"}
             </p>
           </div>
 
+          {/* Success Message - Show prominently when OTP form appears */}
+          {successMessage && showOTP && (
+            <div className="mb-6 p-4 bg-emerald-500/20 border-2 border-emerald-400/50 rounded-xl flex items-start gap-3 text-emerald-200">
+              <CheckCircle className="w-6 h-6 flex-shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <p className="font-semibold mb-1">✅ Registration Step 1 Complete!</p>
+                <p>{successMessage}</p>
+              </div>
+            </div>
+          )}
+
           {showOTP ? (
             <form onSubmit={handleVerifyOTP}>
+              {/* Important Notice */}
+              <div className="mb-6 p-4 bg-yellow-500/20 border-2 border-yellow-500/50 rounded-xl">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-6 h-6 text-yellow-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-yellow-200 font-semibold mb-1">⚠️ OTP Verification Required!</p>
+                    <p className="text-yellow-100 text-sm">
+                      Your account is NOT created yet. You must verify your email with the OTP code to complete registration.
+                    </p>
+                    <p className="text-yellow-100 text-sm mt-2">
+                      <strong>Check:</strong> Your email inbox OR server console for the 6-digit code.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <div className="mb-6">
                 <label className="block mb-2 text-sm font-semibold text-white">
                   Verification Code <span className="text-red-500">*</span>
@@ -690,8 +737,8 @@ export default function Login() {
                     type="text"
                     value={otp}
                     onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full pl-12 pr-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-slate-400 focus:bg-white/15 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all tracking-widest text-lg outline-none"
-                    placeholder="123456"
+                    className="w-full pl-12 pr-4 py-4 bg-white/10 border-2 border-cyan-400/50 rounded-xl text-white placeholder-slate-400 focus:bg-white/15 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all tracking-widest text-2xl font-bold text-center outline-none"
+                    placeholder="000000"
                     maxLength="6"
                     required
                     autoFocus
@@ -699,6 +746,9 @@ export default function Login() {
                 </div>
                 <p className="mt-2 text-xs text-slate-400">
                   Code sent to <span className="font-semibold text-white">{registerData.email}</span>
+                </p>
+                <p className="mt-1 text-xs text-yellow-300">
+                  💡 Can't find the email? Check your backend server console for the OTP code.
                 </p>
               </div>
 
@@ -1016,10 +1066,26 @@ export default function Login() {
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  // Prevent file paths from being entered
+                  if (!value.includes("\\") && !value.includes("/")) {
+                    setEmail(value);
+                  }
+                }}
+                onPaste={(e) => {
+                  const pastedText = e.clipboardData.getData('text');
+                  // If pasted text looks like a file path, clear it
+                  if (pastedText.includes("\\") || pastedText.includes("/") || pastedText.includes("Desktop")) {
+                    e.preventDefault();
+                    setError("Please paste your email address, not a file path");
+                    setTimeout(() => setError(""), 3000);
+                  }
+                }}
                 className="w-full pl-12 pr-4 py-4 bg-white/5 border border-white/10 rounded-2xl text-white placeholder-slate-400 focus:bg-white/10 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all outline-none"
                 placeholder="you@nitj.ac.in"
                 required
+                autoComplete="email"
               />
             </div>
           </div>

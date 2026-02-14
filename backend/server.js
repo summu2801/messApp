@@ -12,14 +12,52 @@ dotenv.config();
 const app = express();
 
 // Middleware
-app.use(cors());
+// Enhanced CORS configuration for mobile app
+app.use(cors({
+  origin: '*', // Allow all origins (for mobile app)
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  credentials: false
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // MongoDB Connection
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/mess_management')
-.then(() => console.log('MongoDB Connected'))
-.catch(err => console.log('MongoDB Connection Error:', err));
+const connectDB = async () => {
+  try {
+    const conn = await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/mess_management', {
+      serverSelectionTimeoutMS: 10000, // Timeout after 10s instead of 30s
+      socketTimeoutMS: 45000,
+    });
+    console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
+    
+    // Handle connection events
+    mongoose.connection.on('error', (err) => {
+      console.error('❌ MongoDB connection error:', err);
+    });
+    
+    mongoose.connection.on('disconnected', () => {
+      console.warn('⚠️ MongoDB disconnected');
+    });
+    
+    mongoose.connection.on('reconnected', () => {
+      console.log('✅ MongoDB reconnected');
+    });
+  } catch (error) {
+    console.error('❌ MongoDB Connection Error:', error.message);
+    console.error('Error details:', {
+      name: error.name,
+      code: error.code,
+      message: error.message
+    });
+    
+    // If MongoDB connection fails, the server will still start
+    // but API endpoints will return 503 errors
+    console.warn('⚠️ Server starting without MongoDB connection. Some features may not work.');
+  }
+};
+
+connectDB();
 
 const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/student');
@@ -37,6 +75,20 @@ app.use((req, res, next) => {
 });
 
 console.log('[Server] Registering routes...');
+
+// Root API endpoint - helpful message
+app.get('/api', (req, res) => {
+    res.json({ 
+        success: true, 
+        message: 'Mess Management API is running!',
+        endpoints: {
+            auth: '/api/auth',
+            student: '/api/student',
+            menu: '/api/menu/public',
+            munshi: '/api/munshi'
+        }
+    });
+});
 
 // PUBLIC MENU ENDPOINT - Must be registered BEFORE protected routes
 app.get('/api/menu/public', getPublicMenu);
@@ -76,6 +128,8 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
+    console.log(`Server accessible at http://10.10.226.116:${PORT}`);
+    console.log(`Local access: http://localhost:${PORT}`);
 });

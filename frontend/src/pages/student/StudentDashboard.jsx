@@ -7,12 +7,12 @@ import autoTable from 'jspdf-autotable';
 import { QRCodeCanvas } from 'qrcode.react';
 
 // --- API SERVICE LAYER ---
-const API_BASE_URL = 'http://localhost:5000/api';
+import { getApiBase } from '../../apiConfig';
 
 const apiService = {
   fetchStudentData: async (token) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/student/profile`, {
+      const response = await fetch(`${getApiBase()}/student/profile`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -31,7 +31,7 @@ const apiService = {
   },
   fetchMealHistory: async (token, month = null) => {
     try {
-      const url = month !== null ? `${API_BASE_URL}/student/meals?month=${month}` : `${API_BASE_URL}/student/meals`;
+      const url = month !== null ? `${getApiBase()}/student/meals?month=${month}` : `${getApiBase()}/student/meals`;
       const response = await fetch(url, {
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -50,7 +50,7 @@ const apiService = {
   },
   fetchMessOffRequests: async (token) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/mess-off/my-applications`, {
+      const response = await fetch(`${getApiBase()}/mess-off/my-applications`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -69,7 +69,7 @@ const apiService = {
   },
   submitMessOff: async (token, data) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/mess-off/apply`, {
+      const response = await fetch(`${getApiBase()}/mess-off/apply`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -89,7 +89,7 @@ const apiService = {
   },
   submitFeedback: async (token, data) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/feedback/submit`, {
+      const response = await fetch(`${getApiBase()}/feedback/submit`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -109,7 +109,7 @@ const apiService = {
   },
   fetchMenu: async (token) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/menu/current`, {
+      const response = await fetch(`${getApiBase()}/menu/current`, {
         headers: {
           'Content-Type': 'application/json'
         }
@@ -128,7 +128,7 @@ const apiService = {
   },
   downloadReport: async (token, month) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/student/report/download?month=${month}`, {
+      const response = await fetch(`${getApiBase()}/student/report/download?month=${month}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!response.ok) {
